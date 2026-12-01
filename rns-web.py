@@ -296,13 +296,20 @@ class AnnounceHandler:
             if app_data:
                 try:
                     import msgpack
-                    decoded = msgpack.unpackb(app_data)
-                    if isinstance(decoded, list) and len(decoded) > 0:
-                        disp_name = decoded[0].decode("utf-8", errors="replace")
-                    elif isinstance(decoded, bytes):
-                        disp_name = decoded.decode("utf-8", errors="replace")
+                    # LXMF sends a msgpack list [name, stamp_cost, ...]; NomadNet
+                    # nodes and old LXMF send the name as plain UTF-8 text.
+                    # Only a fixarray first byte (0x90-0x9f, never valid at the
+                    # start of UTF-8 text) means msgpack, otherwise a text name
+                    # can be misread (e.g. "Ding…" -> 68, "D" = 0x44). Read only
+                    # the first object: LXMF >= 1.3 appends data after the list.
+                    if 0x90 <= app_data[0] <= 0x9f:
+                        _up = msgpack.Unpacker()
+                        _up.feed(app_data)
+                        decoded = next(_up)
+                        v = decoded[0] if isinstance(decoded, list) and decoded else None
+                        disp_name = v.decode("utf-8", errors="replace") if isinstance(v, bytes) else str(v or "")
                     else:
-                        disp_name = str(decoded)
+                        disp_name = app_data.decode("utf-8", errors="replace")
                 except Exception:
                     disp_name = app_data.decode("utf-8", errors="replace")
         except Exception:
